@@ -11,7 +11,7 @@ interface Props {
   chargingStartedAt: number
 }
 
-const MAX_COINS = 5
+const MAX_COINS = 721831
 const TIME_TO_CHARGE_IN_SECS = 10 * 60
 const nowInUnixSecs = () => Math.ceil(new Date().getTime() / 1000)
 const secsToFormattedTime = (seconds: number) => {
