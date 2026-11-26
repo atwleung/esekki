@@ -164,9 +164,21 @@ const Playing = (props: any) => {
       }
     } else {
       setStream(WebRTCSession.getMediaStream())
-      setupKeyHandler()
     }
   }, [game, player, streamOpen])
+
+  // Manage keyboard listeners with proper cleanup.
+  useEffect(() => {
+    if (!streamOpen) return
+
+    document.addEventListener('keyup', handleKeyInput)
+    document.addEventListener('keydown', handleKeyInput)
+
+    return () => {
+      document.removeEventListener('keyup', handleKeyInput)
+      document.removeEventListener('keydown', handleKeyInput)
+    }
+  }, [streamOpen, handleKeyInput])
 
   return (
     <Layout footer={false}>
