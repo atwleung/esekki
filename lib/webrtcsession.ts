@@ -18,7 +18,7 @@ export namespace WebRTCSession {
   export const getMediaStream = () => stream
 
   export const sendKeyInput = (keyCode: number, isDown: boolean) => {
-    if (data.readyState === 'open') {
+    if (data?.readyState === 'open') {
       data.send((keyCode + (isDown ? 'd' : 'u')).padStart(4, '0'))
     }
   }

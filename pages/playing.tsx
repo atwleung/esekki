@@ -8,6 +8,7 @@ import { Toast } from 'react-bootstrap'
 
 import { PlayerRect } from '../types/layout'
 import { WebRTCSession } from '../lib/webrtcsession'
+import { readGamepadKeys } from '../lib/gamepad'
 import { RootState, wrapper } from '../features/store'
 import * as actions from '../features/game/slices'
 import { setupSession } from '../features/webrtc/slices'
@@ -80,10 +81,8 @@ const Playing = (props: any) => {
     })
   }
 
-  const handleKeyInput = (evt: any) => {
+  const handleArcadeInput = (key: number, isKeyDown: boolean) => {
     const insertCoinKey = 49
-    const key = evt.which | evt.key
-    const isKeyDown = evt.type === 'keydown'
     if (key === insertCoinKey) {
       if (isKeyDown) {
         return
@@ -106,11 +105,6 @@ const Playing = (props: any) => {
     } else {
       WebRTCSession.sendKeyInput(key, isKeyDown)
     }
-  }
-
-  const setupKeyHandler = () => {
-    document.addEventListener('keyup', handleKeyInput)
-    document.addEventListener('keydown', handleKeyInput)
   }
 
   const extractGameIdFromRouter = (): number | null => {
@@ -167,18 +161,132 @@ const Playing = (props: any) => {
     }
   }, [game, player, streamOpen])
 
-  // Manage keyboard listeners with proper cleanup.
+  // Keyboard and gamepad share the existing arcade input protocol.
   useEffect(() => {
     if (!streamOpen) return
 
+    const keyboardKeys = new Set<number>()
+    let gamepadKeys = new Set<number>()
+    let sentKeys = new Set<number>()
+    let frameId = 0
+    let active = true
+    let focused = document.hasFocus()
+    let gamepadArmed = false
+
+    const syncInputs = () => {
+      const next = new Set<number>()
+
+      keyboardKeys.forEach(key => next.add(key))
+      gamepadKeys.forEach(key => next.add(key))
+
+      sentKeys.forEach(key => {
+        if (!next.has(key)) {
+          handleArcadeInput(key, false)
+        }
+      })
+
+      next.forEach(key => {
+        if (!sentKeys.has(key)) {
+          handleArcadeInput(key, true)
+        }
+      })
+
+      sentKeys = next
+    }
+
+    const releaseInputs = () => {
+      keyboardKeys.clear()
+      gamepadKeys.clear()
+
+      // Cancellation must not insert a coin.
+      sentKeys.delete(49)
+      syncInputs()
+      gamepadArmed = false
+    }
+
+    const handleKeyInput = (evt: KeyboardEvent) => {
+      if (!focused || document.hidden) return
+
+      const key = evt.which || evt.keyCode
+
+      if (evt.type === 'keydown') {
+        keyboardKeys.add(key)
+      } else {
+        keyboardKeys.delete(key)
+      }
+
+      syncInputs()
+    }
+
+    const pollGamepad = () => {
+      if (!active) return
+
+      if (focused && !document.hidden) {
+        const next = readGamepadKeys(gamepadKeys)
+
+        // Require neutral input after focus loss or startup.
+        if (!gamepadArmed) {
+          gamepadArmed = next.size === 0
+        } else {
+          gamepadKeys = next
+          syncInputs()
+        }
+      }
+
+      frameId = window.requestAnimationFrame(pollGamepad)
+    }
+
+    const handleBlur = () => {
+      focused = false
+      releaseInputs()
+    }
+
+    const handleFocus = () => {
+      focused = true
+    }
+
+    const handleVisibility = () => {
+      if (document.hidden) {
+        handleBlur()
+      } else {
+        focused = document.hasFocus()
+      }
+    }
+
+    const handleDisconnect = () => {
+      // Do not interpret controller removal as a coin request.
+      if (!keyboardKeys.has(49)) {
+        sentKeys.delete(49)
+      }
+
+      gamepadKeys.clear()
+      gamepadArmed = false
+      syncInputs()
+    }
+
     document.addEventListener('keyup', handleKeyInput)
     document.addEventListener('keydown', handleKeyInput)
+    document.addEventListener('visibilitychange', handleVisibility)
+    window.addEventListener('blur', handleBlur)
+    window.addEventListener('focus', handleFocus)
+    window.addEventListener('gamepaddisconnected', handleDisconnect)
+
+    frameId = window.requestAnimationFrame(pollGamepad)
 
     return () => {
+      active = false
+      window.cancelAnimationFrame(frameId)
+
       document.removeEventListener('keyup', handleKeyInput)
       document.removeEventListener('keydown', handleKeyInput)
+      document.removeEventListener('visibilitychange', handleVisibility)
+      window.removeEventListener('blur', handleBlur)
+      window.removeEventListener('focus', handleFocus)
+      window.removeEventListener('gamepaddisconnected', handleDisconnect)
+
+      releaseInputs()
     }
-  }, [streamOpen, handleKeyInput])
+  }, [streamOpen, dispatch])
 
   return (
     <Layout footer={false}>
