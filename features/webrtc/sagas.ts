@@ -7,6 +7,7 @@ import { fork, call, put, takeLatest } from 'redux-saga/effects'
 import { WebRTCSession } from '../../lib/webrtcsession'
 import { SdpInfo, IceCandidate } from '../../types/signaling'
 import { Jsend } from '../../types/jsend'
+import { submitIceCandidate } from './iceSubmission'
 
 import {
   setupSession,
@@ -93,7 +94,13 @@ function* handleIceExchange(peer: RTCPeerConnection, gameId: number, token: stri
           // send my ice candidate to remote
           const b64EncodedIce = btoa(JSON.stringify(evt.candidate))
           const payload = { token, ice_candidate: b64EncodedIce }
-          axios.post(`/api/v1/games/${gameId}/signaling/ice`, payload)
+          void submitIceCandidate(
+            () => axios.post(`/api/v1/games/${gameId}/signaling/ice`, payload)
+          ).then(result => {
+            if (result !== 'accepted') {
+              console.warn('[WebRTC] ICE submission: ' + result)
+            }
+          })
         }
       }
 
